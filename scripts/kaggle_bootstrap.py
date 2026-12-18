@@ -3,7 +3,7 @@
 import os
 import subprocess
 
-GITHUB_USER_REPO = "YOUR_USER/YOUR_REPO"   # <- edit this one line
+GITHUB_USER_REPO = "anirban-ivan/Mamba-Robustness"
 BRANCH = "main"
 WORK = "/kaggle/working"
 
