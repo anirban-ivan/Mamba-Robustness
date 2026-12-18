@@ -1,0 +1,26 @@
+# Shared by all models: the recipe is identical, no per-model tuning.
+dataset: ham10000        # ham10000 | pathmnist (MedMNIST, optional second dataset)
+img_size: 224            # HAM10000: resized (shorter side) + center-cropped from 600x450
+data_root: /kaggle/input/skin-cancer-mnist-ham10000   # override locally with --data-root
+cache_dir: cache         # resized uint8 tensor cache
+split_dir: results/splits
+split_seed: 0            # fixed split shared by every model and training seed
+seed: 0
+
+models:
+  resnet50:
+    timm_name: resnet50.tv_in1k                    # torchvision weights, plain CE pretraining
+  vit_small:
+    timm_name: vit_small_patch16_224.augreg_in1k   # ImageNet-1k only, for pretraining-data parity
+  # vmamba_t: added after Stage 0 confirms the kernel installs. No silent fallback.
+
+train:
+  epochs: 4
+  batch_size: 64
+  optimizer: adamw
+  lr_backbone: 1.0e-4
+  lr_head: 1.0e-3
+  weight_decay: 0.05
+  schedule: cosine
+  amp: true
+  num_workers: 0

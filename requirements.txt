@@ -1,0 +1,12 @@
+torch
+torchvision
+timm
+medmnist>=3.0
+numpy
+pandas
+scikit-learn
+matplotlib
+pyyaml
+tqdm
+# AutoAttack (needed from the AutoAttack stage onward, not for Stage 0/1)
+git+https://github.com/fra31/auto-attack

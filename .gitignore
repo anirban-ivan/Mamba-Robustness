@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+data/
+*.pth
+*.pt
+*.ckpt
+results/checkpoints/
+.env
+VMamba/
+.cache/
+cache/

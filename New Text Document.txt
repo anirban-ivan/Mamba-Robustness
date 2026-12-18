@@ -1,0 +1,71 @@
+# Project brief: Trustworthiness audit of vision architectures on medical images
+
+## Goal
+A research project that
+compares ResNet, ViT and a vision state-space model (VMamba) on medical images
+along two trustworthy-AI axes: adversarial robustness and calibration.
+No novelty is claimed. The value is clean, rigorous, honest evaluation.
+
+## Research question (put in README before running anything)
+Does the robustness ranking of ResNet, ViT and VMamba stay the same when moving
+from PGD to AutoAttack, and does it agree with their calibration ranking?
+
+## Data
+- MedMNIST v2 via the `medmnist` pip package.
+- Start with ONE dataset (PathMNIST). Add DermaMNIST only if time remains.
+- Use 64px or 128px (configurable), standard train/val/test splits.
+- Normalize with ImageNet statistics. Do the normalization INSIDE a model
+  wrapper so attacks operate in [0,1] pixel space and epsilon is meaningful.
+
+## Models (timm, ImageNet-pretrained, similar size where possible)
+- ResNet-50
+- ViT-S/16 (interpolate positional embeddings if the input size differs)
+- VMamba-T (or Vim-S) if weights and kernels install within ~30 minutes.
+  Otherwise fall back to ConvNeXt-T and say so clearly in the README.
+- Replace the classifier head for the dataset's number of classes.
+
+## Training (identical recipe for all models)
+- Fine-tune 3-5 epochs, AdamW, cosine schedule, small LR for the backbone,
+  mixed precision, fixed seeds.
+- Run 3 seeds if time allows; otherwise 1 seed plus bootstrap confidence
+  intervals on the test subset.
+- Save checkpoints and a config file per run.
+
+## Evaluation
+1. Clean performance: accuracy, balanced accuracy, macro AUC.
+2. Calibration: ECE (15 bins), reliability diagrams, NLL. Also evaluate under
+   a mild corruption (Gaussian blur or noise) as a simple distribution-shift
+   proxy. Optionally report temperature-scaled ECE.
+3. Adversarial robustness, L-infinity, eps in {0.5, 1, 2, 4}/255:
+   - PGD (e.g. 20-40 steps, random start).
+   - AutoAttack via the `autoattack` package, using the APGD-CE + APGD-T subset
+     to keep runtime manageable.
+   - Fixed subset of about 500 test images that ALL models classify correctly,
+     saved to disk so every model uses identical inputs.
+   - Report robust accuracy per eps per model.
+4. Sanity checks against gradient masking: compare PGD vs AutoAttack gaps and
+   add one transfer attack between architectures. Flag anything suspicious.
+
+## Outputs
+- results/ with CSV files of all metrics.
+- Plots: robust accuracy vs eps (PGD and AutoAttack, per model), reliability
+  diagrams, and a summary table.
+- README with: motivation (trustworthy medical AI), research question, setup,
+  exact commands to reproduce, results with confidence intervals, key findings
+  stated plainly (including null or surprising results), and a limitations
+  section (small upsampled datasets, one attack family, few models, no
+  clinical claims).
+
+## Repo structure
+src/ (data.py, models.py, train.py, attacks.py, calibration.py, eval.py),
+configs/, results/, README.md, requirements.txt, and a single run_all.sh.
+
+## Constraints and practices
+- Total compute budget: about 4-6 hours on one T4-class GPU, so keep the
+  evaluation subset small and expose subset size and step counts as flags.
+- Seed everything and log package versions.
+- Do not tune hyperparameters per model to favor any architecture.
+- Do not write conclusions in the README until results exist. Findings must
+  match the actual numbers.
+- Build in stages: data and one model working end to end, then calibration,
+  then PGD, then AutoAttack, then the other models, then plots and README.
