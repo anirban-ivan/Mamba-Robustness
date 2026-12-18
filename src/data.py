@@ -240,6 +240,19 @@ def get_split(cfg: dict, split: str, size: int = None, train_aug: bool = False) 
     return _medmnist_split(cfg["dataset"], split, size, cfg["data_root"], train_aug)
 
 
+def get_group_ids(cfg: dict, split: str) -> np.ndarray:
+    """One group id per sample of a split, in the same order as the dataset.
+
+    For HAM10000 the group is the lesion: photos of one lesion are not independent, so
+    confidence intervals resample whole lesions. Other datasets: every image is its own group.
+    """
+    if cfg["dataset"] != "ham10000":
+        return np.arange(len(get_split(cfg, split)))
+    meta, _ = prepare_ham10000(cfg["data_root"], cfg["img_size"], cfg.get("cache_dir", "cache"),
+                               cfg.get("split_dir", "results/splits"), cfg.get("split_seed", 0))
+    return meta.loc[meta["split"] == split, "lesion_id"].to_numpy()
+
+
 def get_loader(cfg: dict, split: str, batch_size: int, size: int = None,
                num_workers: int = 0) -> DataLoader:
     train = split == "train"
