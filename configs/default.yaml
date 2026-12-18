@@ -2,7 +2,7 @@
 dataset: ham10000        # ham10000 | pathmnist (MedMNIST, optional second dataset)
 img_size: 224            # HAM10000: resized (shorter side) + center-cropped from 600x450
 data_root: /kaggle/input/datasets/kmader/skin-cancer-mnist-ham10000   # override locally with --data-root
-cache_dir: cache         # resized uint8 tensor cache
+cache_dir: /tmp/cache    # resized image cache + downloaded weights; kept out of the saved notebook output
 split_dir: results/splits
 split_seed: 0            # fixed split shared by every model and training seed
 seed: 0
@@ -12,7 +12,9 @@ models:
     timm_name: resnet50.tv_in1k                    # torchvision weights, plain CE pretraining
   vit_small:
     timm_name: vit_small_patch16_224.augreg_in1k   # ImageNet-1k only, for pretraining-data parity
-  # vmamba_t: added after Stage 0 confirms the kernel installs. No silent fallback.
+  vmamba_t:
+    repo_path: VMamba/classification               # cloned and built by scripts/setup_vmamba.sh
+    ckpt_url: https://github.com/MzeroMiko/VMamba/releases/download/%23v2cls/vssm1_tiny_0230s_ckpt_epoch_264.pth
 
 train:
   epochs: 4
