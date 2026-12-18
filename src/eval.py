@@ -44,6 +44,8 @@ def parse_args():
     ap.add_argument("--data-root", default=None)
     ap.add_argument("--runs-from", default="results", help="folder that contains checkpoints/")
     ap.add_argument("--run-suffix", default="", help="e.g. _smoke, for the fast test runs")
+    ap.add_argument("--checkpoint", default="best", choices=["best", "final"],
+                    help="best = epoch with lowest validation loss (main result); final = last epoch")
     ap.add_argument("--out", default="results/eval")
     ap.add_argument("--n-boot", type=int, default=1000, help="bootstrap resamples")
     ap.add_argument("--batch-size", type=int, default=64)
@@ -73,12 +75,12 @@ def get_logits(model, loader, device, condition):
 
 
 def run_path(args, model_name, seed):
-    return os.path.join(args.runs_from, "checkpoints", f"{model_name}_seed{seed}{args.run_suffix}", "final.pt")
+    return os.path.join(args.runs_from, "checkpoints", f"{model_name}_seed{seed}{args.run_suffix}", f"{args.checkpoint}.pt")
 
 
 def load_trained_model(args, cfg, model_name, seed, n_classes, device):
     model = build_model(model_name, cfg["models"], n_classes, cfg["img_size"],
-                        pretrained=False, cache_dir=cfg["cache_dir"])  # weights come from final.pt
+                        pretrained=False, cache_dir=cfg["cache_dir"])  # weights come from the checkpoint
     model.load_state_dict(torch.load(run_path(args, model_name, seed), map_location="cpu"))
     return model.to(device).eval()
 

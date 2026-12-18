@@ -5,6 +5,7 @@ VMamba is not tested here (it needs the compiled kernel, so it is checked on Kag
 """
 import argparse
 import csv
+import json
 import os
 import shutil
 import sys
@@ -14,6 +15,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))   # repo root, for `src`
 sys.path.insert(0, HERE)                    # tests folder, for the fake-data maker
 
+import torch
 import yaml
 
 from src.models import build_model, head_parameters
@@ -71,10 +73,24 @@ def main():
     # 2) run again: it continues with epoch 2 and finishes
     train(run_args("resnet50", config_path, out))
     assert os.path.exists(os.path.join(run, "metrics.json"))
-    assert os.path.exists(os.path.join(ckpt, "final.pt"))
+    assert os.path.exists(os.path.join(ckpt, "final.pt")) and os.path.exists(os.path.join(ckpt, "best.pt"))
     assert not os.path.exists(os.path.join(ckpt, "last.pt"))
     assert count_rows(os.path.join(run, "log.csv")) == 2
-    print("[PASS] resumed, finished, wrote final.pt and metrics.json")
+    print("[PASS] resumed, finished, wrote best.pt, final.pt and metrics.json")
+
+    # best.pt belongs to the epoch with the lowest validation loss, even across a resume
+    with open(os.path.join(run, "log.csv")) as f:
+        rows = list(csv.DictReader(f))
+    losses = [float(r["val_loss"]) for r in rows]
+    with open(os.path.join(run, "metrics.json")) as f:
+        metrics = json.load(f)
+    assert metrics["best_epoch"] == losses.index(min(losses)) + 1, (metrics["best_epoch"], losses)
+    assert abs(metrics["best_val_loss"] - min(losses)) < 1e-9
+    best_state = torch.load(os.path.join(ckpt, "best.pt"), map_location="cpu")
+    final_state = torch.load(os.path.join(ckpt, "final.pt"), map_location="cpu")
+    same = all(torch.equal(best_state[k], final_state[k]) for k in best_state)
+    assert same == (metrics["best_epoch"] == 2)    # identical only if the last epoch was the best
+    print(f"[PASS] best.pt is epoch {metrics['best_epoch']}, the lowest validation loss {min(losses):.4f}")
 
     # 3) run again: a finished run is skipped (nothing is added to the log)
     train(run_args("resnet50", config_path, out))

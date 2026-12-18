@@ -56,7 +56,7 @@ def main():
         train(SimpleNamespace(model="resnet50", seed=seed, config=config_path, data_root=None, out=out,
                               epochs=None, no_amp=True, max_batches=3, stop_after=None))
     args = SimpleNamespace(models=["resnet50"], seeds=[0, 1], config=config_path, data_root=None,
-                           runs_from=out, run_suffix="_smoke", out=os.path.join(out, "eval"),
+                           runs_from=out, run_suffix="_smoke", checkpoint="best", out=os.path.join(out, "eval"),
                            n_boot=20, batch_size=8)
     evaluate_runs(args)
 

@@ -17,7 +17,7 @@ models:
     ckpt_url: https://github.com/MzeroMiko/VMamba/releases/download/%23v2cls/vssm1_tiny_0230s_ckpt_epoch_264.pth
 
 train:
-  epochs: 4
+  epochs: 15
   batch_size: 64
   optimizer: adamw
   lr_backbone: 1.0e-4

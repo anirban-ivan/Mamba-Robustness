@@ -8,11 +8,13 @@ What you get, in results/:
     runs/<model>_seed<N>/config.json    the exact settings, package versions and git commit
     runs/<model>_seed<N>/log.csv        one row per epoch (train loss, val loss, val accuracy, ...)
     runs/<model>_seed<N>/metrics.json   written at the very end = "this run is finished"
-    checkpoints/<model>_seed<N>/final.pt   weights after the last epoch (not tracked by git)
+    checkpoints/<model>_seed<N>/best.pt    weights of the epoch with the LOWEST validation loss
+    checkpoints/<model>_seed<N>/final.pt   weights after the last epoch (both not tracked by git)
 
 The run can be interrupted and restarted: it continues from the last finished epoch, and a
-finished run is skipped. The model after the LAST epoch is used for all later evaluation, for
-every model alike (we do not pick the best epoch, so there is no extra choice to tune).
+finished run is skipped. best.pt is the main model for all later evaluation, for every model
+alike (the rule is fixed: lowest validation loss, ties keep the earlier epoch). final.pt is
+kept as a secondary check. The test set is never used to pick an epoch.
 """
 import argparse
 import csv
@@ -104,8 +106,9 @@ def train(args):
     run_dir = os.path.join(args.out, "runs", name)
     ckpt_dir = os.path.join(args.out, "checkpoints", name)
     final_path = os.path.join(ckpt_dir, "final.pt")
+    best_path = os.path.join(ckpt_dir, "best.pt")
     last_path = os.path.join(ckpt_dir, "last.pt")
-    if os.path.exists(os.path.join(run_dir, "metrics.json")) and os.path.exists(final_path):
+    if os.path.exists(os.path.join(run_dir, "metrics.json")) and os.path.exists(best_path):
         print(f"{name}: already finished, skipping")
         return
     os.makedirs(run_dir, exist_ok=True)
@@ -132,6 +135,7 @@ def train(args):
 
     # --- continue from the last finished epoch, if there is one --------------------------------
     start_epoch = 0
+    best_val_loss, best_epoch = float("inf"), 0
     if os.path.exists(last_path):
         state = torch.load(last_path, map_location=device)
         model.load_state_dict(state["model"])
@@ -139,6 +143,7 @@ def train(args):
         scheduler.load_state_dict(state["scheduler"])
         scaler.load_state_dict(state["scaler"])
         start_epoch = state["epoch"]
+        best_val_loss, best_epoch = state["best_val_loss"], state["best_epoch"]
         print(f"{name}: resuming after epoch {start_epoch}")
 
     # --- training loop -------------------------------------------------------------------------
@@ -174,9 +179,14 @@ def train(args):
             writer.writerow(row)
         print(" ".join(f"{k}={v:.4f}" if isinstance(v, float) else f"{k}={v}" for k, v in row.items()))
 
+        if row["val_loss"] < best_val_loss:   # new best epoch: keep these weights
+            best_val_loss, best_epoch = row["val_loss"], epoch + 1
+            torch.save(model.state_dict(), best_path)
+            print(f"  new best (lowest val_loss so far): epoch {best_epoch}")
+
         torch.save({"model": model.state_dict(), "optimizer": optimizer.state_dict(),
                     "scheduler": scheduler.state_dict(), "scaler": scaler.state_dict(),
-                    "epoch": epoch + 1}, last_path)
+                    "epoch": epoch + 1, "best_val_loss": best_val_loss, "best_epoch": best_epoch}, last_path)
         if args.stop_after and epoch + 1 >= args.stop_after:
             print(f"{name}: stopping early after epoch {epoch + 1} (--stop-after)")
             return
@@ -187,10 +197,11 @@ def train(args):
             row = list(csv.DictReader(f))[-1]
     torch.save(model.state_dict(), final_path)
     os.remove(last_path)
-    save_json({**row, "model": args.model, "seed": args.seed, "epochs": t["epochs"],
+    save_json({**row, "best_epoch": best_epoch, "best_val_loss": best_val_loss,
+               "model": args.model, "seed": args.seed, "epochs": t["epochs"],
                "mixed_precision": use_amp, "train_seconds_this_session": time.time() - start_time},
               os.path.join(run_dir, "metrics.json"))
-    print(f"{name}: done, final weights in {final_path}")
+    print(f"{name}: done, best epoch {best_epoch} (val_loss {best_val_loss:.4f}), weights in {ckpt_dir}")
 
 
 if __name__ == "__main__":
