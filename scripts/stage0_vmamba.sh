@@ -71,29 +71,10 @@ step "does the compiled kernel match VMamba's pure-PyTorch scan? (outputs and gr
 # (The repo's own pytest file is not used: it needs a second kernel, mamba_ssm, that we don't build.)
 python scripts/check_vmamba_kernel.py 2>&1 | grep -v Warning | tee -a "$LOG"
 
-step "install the extra packages that vmamba.py imports"
-pip install -q fvcore >>"$LOG" 2>&1 && ok "fvcore" || bad "fvcore install"
+step "install the extra packages that vmamba.py and its checkpoint need"
+pip install -q fvcore yacs >>"$LOG" 2>&1 && ok "fvcore, yacs" || bad "fvcore/yacs install"
 
-step "import + forward/backward (random init)"
-python - <<'EOF' 2>&1 | tee -a "$LOG"
-import sys, torch
-sys.path.insert(0, "VMamba/classification")
-try:
-    from models.vmamba import VSSM
-    m = VSSM(num_classes=9).cuda()
-    x = torch.rand(2, 3, 128, 128, device="cuda", requires_grad=True)
-    out = m(x)
-    out.sum().backward()
-    assert x.grad is not None and x.grad.abs().sum() > 0
-    print("[PASS] VMamba forward/backward on GPU, logits", tuple(out.shape))
-except Exception as e:
-    import traceback; traceback.print_exc()
-    print("[FAIL] VMamba forward/backward:", repr(e))
-EOF
-
-step "pretrained weights"
-echo "TODO: load the official VMamba-T checkpoint (strict=False, report missing/unexpected keys)." | tee -a "$LOG"
-echo "      README lists: https://github.com/MzeroMiko/VMamba/releases/download/%23v2cls/vssm1_tiny_0230s_ckpt_epoch_264.pth" | tee -a "$LOG"
-echo "      (config classification/configs/vssm/vmambav2v_tiny_224.yaml). Check that the model config matches the ckpt." | tee -a "$LOG"
+step "VMamba-T: build, load the official ImageNet weights, forward + backward on the GPU"
+python scripts/check_vmamba_model.py 2>&1 | grep -v -i "warning\|@torch.cuda.amp\|@custom_" | tee -a "$LOG"
 
 echo "elapsed: $(( $(date +%s) - START ))s (target: install within ~30 min)" | tee -a "$LOG"
