@@ -1,5 +1,4 @@
-# Paste this into the FIRST cell of the Kaggle notebook (Internet must be ON).
-# The repo is public, so no token or secret is needed.
+# First cell of the Kaggle notebook: download the code and install packages.
 import os
 import subprocess
 

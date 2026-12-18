@@ -1,7 +1,7 @@
 # Shared by all models: the recipe is identical, no per-model tuning.
 dataset: ham10000        # ham10000 | pathmnist (MedMNIST, optional second dataset)
 img_size: 224            # HAM10000: resized (shorter side) + center-cropped from 600x450
-data_root: /kaggle/input/skin-cancer-mnist-ham10000   # override locally with --data-root
+data_root: /kaggle/input/datasets/kmader/skin-cancer-mnist-ham10000   # override locally with --data-root
 cache_dir: cache         # resized uint8 tensor cache
 split_dir: results/splits
 split_seed: 0            # fixed split shared by every model and training seed

@@ -40,19 +40,33 @@ def _find_images(root: str) -> dict:
     return paths
 
 
-def _read_meta(root: str) -> pd.DataFrame:
-    matches = [os.path.join(d, f) for d, _, fs in os.walk(root) for f in fs
-               if f == "HAM10000_metadata.csv"]
-    if not matches:
-        raise FileNotFoundError(f"HAM10000_metadata.csv not found under {root}")
-    meta = pd.read_csv(matches[0])
+def _find_metadata(root: str):
+    """Return the path of HAM10000_metadata.csv, or None. Looks under `root` first,
+    then under /kaggle/input in case Kaggle mounted the dataset somewhere else."""
+    for base in (root, "/kaggle/input"):
+        if not os.path.isdir(base):
+            continue
+        for dirpath, _, files in os.walk(base):
+            if "HAM10000_metadata.csv" in files:
+                return os.path.join(dirpath, "HAM10000_metadata.csv")
+    return None
+
+
+def _read_meta(root: str):
+    """Returns (metadata table, folder that holds the csv and the image folders)."""
+    meta_path = _find_metadata(root)
+    if meta_path is None:
+        seen = os.listdir("/kaggle/input") if os.path.isdir("/kaggle/input") else "no /kaggle/input"
+        raise FileNotFoundError(f"HAM10000_metadata.csv not found under {root}. "
+                                f"Contents of /kaggle/input: {seen}")
+    meta = pd.read_csv(meta_path)
     missing = {"lesion_id", "image_id", "dx"} - set(meta.columns)
     if missing:
         raise ValueError(f"metadata is missing columns {missing}")
     unknown = set(meta["dx"]) - set(HAM_CLASSES)
     if unknown:
         raise ValueError(f"unexpected diagnosis labels {unknown}")
-    return meta
+    return meta, os.path.dirname(meta_path)
 
 
 def make_lesion_split(meta: pd.DataFrame, seed: int = 0,
@@ -135,7 +149,8 @@ def prepare_ham10000(root: str, size: int, cache_dir: str = "cache",
     """
     os.makedirs(cache_dir, exist_ok=True)
     os.makedirs(split_dir, exist_ok=True)
-    meta = make_lesion_split(_read_meta(root), seed=split_seed, fracs=fracs)
+    meta, data_dir = _read_meta(root)
+    meta = make_lesion_split(meta, seed=split_seed, fracs=fracs)
 
     split_path = os.path.join(split_dir, f"ham10000_seed{split_seed}.csv")
     meta[["image_id", "lesion_id", "dx", "split"]].to_csv(split_path, index=False)
@@ -149,7 +164,7 @@ def prepare_ham10000(root: str, size: int, cache_dir: str = "cache",
         if cached_ids == ids:
             return meta, torch.from_numpy(np.load(cache_path))
 
-    paths = _find_images(root)
+    paths = _find_images(data_dir)
     missing = [i for i in ids if i not in paths]
     if missing:
         raise FileNotFoundError(f"{len(missing)} images listed in metadata not found, "

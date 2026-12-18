@@ -28,7 +28,22 @@ else
 fi
 
 step "build selective_scan kernel"
-( cd VMamba/kernels/selective_scan && pip install . >>"../../../$LOG" 2>&1 ) && ok "kernel build" || { bad "kernel build (see $LOG)"; exit 1; }
+KERNEL_DIR=VMamba/kernels/selective_scan
+if [ ! -d "$KERNEL_DIR" ]; then
+  echo "folder $KERNEL_DIR does not exist. Repo contents:" | tee -a "$LOG"; ls VMamba | tee -a "$LOG"
+  bad "kernel folder not found (path in this script may be wrong)"; exit 1
+fi
+pip install -q ninja packaging >>"$LOG" 2>&1
+# Attempt 1: plain build. Attempt 2: without build isolation (setup.py usually needs torch).
+if ( cd "$KERNEL_DIR" && pip install . ) >>"$LOG" 2>&1; then
+  ok "kernel build (plain)"
+elif ( cd "$KERNEL_DIR" && pip install --no-build-isolation . ) >>"$LOG" 2>&1; then
+  ok "kernel build (--no-build-isolation)"
+else
+  bad "kernel build failed both ways. Last 40 lines of the log:"
+  tail -n 40 "$LOG"
+  exit 1
+fi
 
 step "import + forward/backward (random init)"
 python - <<'EOF' 2>&1 | tee -a "$LOG"
