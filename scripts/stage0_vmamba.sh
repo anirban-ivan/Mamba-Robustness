@@ -33,7 +33,7 @@ if [ ! -d "$KERNEL_DIR" ]; then
   echo "folder $KERNEL_DIR does not exist. Repo contents:" | tee -a "$LOG"; ls VMamba | tee -a "$LOG"
   bad "kernel folder not found (path in this script may be wrong)"; exit 1
 fi
-pip install -q ninja packaging einops pytest >>"$LOG" 2>&1
+pip install -q ninja packaging einops >>"$LOG" 2>&1
 BUILD1=results/stage0_vmamba_build1.log
 BUILD2=results/stage0_vmamba_build2.log
 
@@ -66,16 +66,13 @@ else
   fi
 fi
 
-step "does the compiled kernel match the reference? (the repo's own test, 15 min limit)"
+step "does the compiled kernel match VMamba's pure-PyTorch scan? (outputs and gradients)"
 # We patched compiler-level code, so this matters: attacks depend on correct gradients.
-TEST_FILE=$(find "$KERNEL_DIR" -name "test_selective_scan.py" | head -n 1)
-if [ -n "$TEST_FILE" ]; then
-  TESTLOG=results/stage0_vmamba_kernel_test.log
-  timeout 900 python -m pytest -x -q "$TEST_FILE" >"$TESTLOG" 2>&1 && ok "kernel test passed" || bad "kernel test failed or timed out"
-  tail -n 15 "$TESTLOG" | tee -a "$LOG"
-else
-  echo "test_selective_scan.py not found in the kernel folder, so no numerical check was run" | tee -a "$LOG"
-fi
+# (The repo's own pytest file is not used: it needs a second kernel, mamba_ssm, that we don't build.)
+python scripts/check_vmamba_kernel.py 2>&1 | grep -v Warning | tee -a "$LOG"
+
+step "install the extra packages that vmamba.py imports"
+pip install -q fvcore >>"$LOG" 2>&1 && ok "fvcore" || bad "fvcore install"
 
 step "import + forward/backward (random init)"
 python - <<'EOF' 2>&1 | tee -a "$LOG"
