@@ -33,24 +33,48 @@ if [ ! -d "$KERNEL_DIR" ]; then
   echo "folder $KERNEL_DIR does not exist. Repo contents:" | tee -a "$LOG"; ls VMamba | tee -a "$LOG"
   bad "kernel folder not found (path in this script may be wrong)"; exit 1
 fi
-pip install -q ninja packaging einops >>"$LOG" 2>&1
+pip install -q ninja packaging einops pytest >>"$LOG" 2>&1
 BUILD1=results/stage0_vmamba_build1.log
 BUILD2=results/stage0_vmamba_build2.log
-# Attempt 1: plain build. Attempt 2: without build isolation (setup.py imports torch), verbose,
-# so the real compiler error is written to the log (pip hides it by default).
-if ( cd "$KERNEL_DIR" && pip install . ) >"$BUILD1" 2>&1; then
-  ok "kernel build (plain)"
-elif ( cd "$KERNEL_DIR" && pip install -v --no-build-isolation . ) >"$BUILD2" 2>&1; then
-  ok "kernel build (--no-build-isolation)"
+
+# Build WITHOUT isolation: setup.py imports torch, and pip's isolated build env has no torch.
+# (This was the failure of a plain `pip install .` on Kaggle.)
+build() { ( cd "$KERNEL_DIR" && pip install -v --no-build-isolation . ) >"$1" 2>&1; }
+
+if build "$BUILD1"; then
+  ok "kernel build (unpatched source)"
 else
-  bad "kernel build failed both ways"
-  echo "--- attempt 1: lines mentioning errors ($BUILD1)" | tee -a "$LOG"
-  grep -n -iE "error|fatal|No module|not supported|unsupported" "$BUILD1" | tail -n 15 | tee -a "$LOG"
-  echo "--- attempt 2 (verbose): lines mentioning errors ($BUILD2)" | tee -a "$LOG"
-  grep -n -iE "error|fatal|No module|not supported|unsupported|undefined" "$BUILD2" | tail -n 40 | tee -a "$LOG"
-  echo "--- attempt 2: last 25 lines" | tee -a "$LOG"
-  tail -n 25 "$BUILD2" | tee -a "$LOG"
-  exit 1
+  # On Kaggle (CUDA 13) the compiler said: cub::LaneId and cub::CTA_SYNC no longer exist.
+  # Replace them with their plain CUDA equivalents, then try again.
+  #   cub::CTA_SYNC()  ->  __syncthreads()     (same thing: wait for all threads in the block)
+  #   cub::LaneId()    ->  threadIdx.x % 32    (thread's position inside its warp; the kernel
+  #                                             uses 1-D thread blocks, so this is the same value)
+  echo "first build failed, patching the two removed CUB helpers and retrying" | tee -a "$LOG"
+  SCAN_FILE="$KERNEL_DIR/csrc/selective_scan/reverse_scan.cuh"
+  sed -i 's/cub::CTA_SYNC()/__syncthreads()/g; s/cub::LaneId()/(threadIdx.x % 32)/g' "$SCAN_FILE"
+  git -C VMamba diff > results/vmamba_kernel.patch   # keep a record of exactly what we changed
+  if build "$BUILD2"; then
+    ok "kernel build (after patching reverse_scan.cuh, see results/vmamba_kernel.patch)"
+  else
+    bad "kernel build still failing after the patch"
+    echo "--- unpatched build: lines mentioning errors ($BUILD1)" | tee -a "$LOG"
+    grep -n -iE "error|No module|not supported|unsupported" "$BUILD1" | tail -n 15 | tee -a "$LOG"
+    echo "--- patched build: lines mentioning errors ($BUILD2)" | tee -a "$LOG"
+    grep -n -iE "error|No module|not supported|unsupported|undefined" "$BUILD2" | tail -n 40 | tee -a "$LOG"
+    tail -n 25 "$BUILD2" | tee -a "$LOG"
+    exit 1
+  fi
+fi
+
+step "does the compiled kernel match the reference? (the repo's own test, 15 min limit)"
+# We patched compiler-level code, so this matters: attacks depend on correct gradients.
+TEST_FILE=$(find "$KERNEL_DIR" -name "test_selective_scan.py" | head -n 1)
+if [ -n "$TEST_FILE" ]; then
+  TESTLOG=results/stage0_vmamba_kernel_test.log
+  timeout 900 python -m pytest -x -q "$TEST_FILE" >"$TESTLOG" 2>&1 && ok "kernel test passed" || bad "kernel test failed or timed out"
+  tail -n 15 "$TESTLOG" | tee -a "$LOG"
+else
+  echo "test_selective_scan.py not found in the kernel folder, so no numerical check was run" | tee -a "$LOG"
 fi
 
 step "import + forward/backward (random init)"
