@@ -33,15 +33,23 @@ if [ ! -d "$KERNEL_DIR" ]; then
   echo "folder $KERNEL_DIR does not exist. Repo contents:" | tee -a "$LOG"; ls VMamba | tee -a "$LOG"
   bad "kernel folder not found (path in this script may be wrong)"; exit 1
 fi
-pip install -q ninja packaging >>"$LOG" 2>&1
-# Attempt 1: plain build. Attempt 2: without build isolation (setup.py usually needs torch).
-if ( cd "$KERNEL_DIR" && pip install . ) >>"$LOG" 2>&1; then
+pip install -q ninja packaging einops >>"$LOG" 2>&1
+BUILD1=results/stage0_vmamba_build1.log
+BUILD2=results/stage0_vmamba_build2.log
+# Attempt 1: plain build. Attempt 2: without build isolation (setup.py imports torch), verbose,
+# so the real compiler error is written to the log (pip hides it by default).
+if ( cd "$KERNEL_DIR" && pip install . ) >"$BUILD1" 2>&1; then
   ok "kernel build (plain)"
-elif ( cd "$KERNEL_DIR" && pip install --no-build-isolation . ) >>"$LOG" 2>&1; then
+elif ( cd "$KERNEL_DIR" && pip install -v --no-build-isolation . ) >"$BUILD2" 2>&1; then
   ok "kernel build (--no-build-isolation)"
 else
-  bad "kernel build failed both ways. Last 40 lines of the log:"
-  tail -n 40 "$LOG"
+  bad "kernel build failed both ways"
+  echo "--- attempt 1: lines mentioning errors ($BUILD1)" | tee -a "$LOG"
+  grep -n -iE "error|fatal|No module|not supported|unsupported" "$BUILD1" | tail -n 15 | tee -a "$LOG"
+  echo "--- attempt 2 (verbose): lines mentioning errors ($BUILD2)" | tee -a "$LOG"
+  grep -n -iE "error|fatal|No module|not supported|unsupported|undefined" "$BUILD2" | tail -n 40 | tee -a "$LOG"
+  echo "--- attempt 2: last 25 lines" | tee -a "$LOG"
+  tail -n 25 "$BUILD2" | tee -a "$LOG"
   exit 1
 fi
 
@@ -63,7 +71,8 @@ except Exception as e:
 EOF
 
 step "pretrained weights"
-echo "TODO: confirm the official VMamba-T ImageNet checkpoint URL from the repo README, then" | tee -a "$LOG"
-echo "      download it and load with strict=False, reporting missing/unexpected keys." | tee -a "$LOG"
+echo "TODO: load the official VMamba-T checkpoint (strict=False, report missing/unexpected keys)." | tee -a "$LOG"
+echo "      README lists: https://github.com/MzeroMiko/VMamba/releases/download/%23v2cls/vssm1_tiny_0230s_ckpt_epoch_264.pth" | tee -a "$LOG"
+echo "      (config classification/configs/vssm/vmambav2v_tiny_224.yaml). Check that the model config matches the ckpt." | tee -a "$LOG"
 
 echo "elapsed: $(( $(date +%s) - START ))s (target: install within ~30 min)" | tee -a "$LOG"
