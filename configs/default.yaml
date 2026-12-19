@@ -26,3 +26,9 @@ train:
   schedule: cosine
   amp: true
   num_workers: 0
+
+attack:
+  eps_255: [0.5, 1, 2, 4]   # L-infinity budgets, in units of 1/255
+  pgd_steps: 40
+  subset_size: 500          # images every model gets right, spread evenly over classes
+  batch_size: 32            # small enough for VMamba to fit in memory when attacked
