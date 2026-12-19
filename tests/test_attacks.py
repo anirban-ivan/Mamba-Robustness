@@ -22,7 +22,7 @@ import torch.nn as nn
 import yaml
 
 from src.attacks import check_perturbation, group_bootstrap_ci, pgd_attack, select_subset
-from src.run_attacks import run_pgd
+from src.run_attacks import autoattack_logits, pgd_logits, run_autoattack, run_pgd
 from src.train import train
 from test_ham10000 import make_fake
 
@@ -115,6 +115,51 @@ def test_pgd_properties():
     print("[PASS] check_perturbation rejects illegal perturbations")
 
 
+def test_autoattack_exact_on_linear_model():
+    """5-class linear model: the exact smallest attack is  min over rivals k of margin_k / ||w_y - w_k||_1.
+    No attack can succeed below it, and APGD-T (which tries each rival) must succeed just above it."""
+    torch.manual_seed(1)
+    model = Linear(3 * 8 * 8, 5).eval()
+    x = torch.full((24, 3, 8, 8), 0.5) + (torch.rand(24, 3, 8, 8) - 0.5) * 0.2
+    logits = model(x)
+    y = logits.argmax(1)
+    rows = torch.arange(24)
+    w = model.fc.weight
+    ratios = torch.stack([(logits[rows, y] - logits[:, k]) / (w[y] - w[k]).abs().sum(1) for k in range(5)], dim=1)
+    ratios[rows, y] = float("inf")
+    smallest = ratios.min(1).values
+
+    for factor, expected in [(0.95, 24), (1.05, 0)]:
+        eps = smallest.min().item() * factor if factor < 1 else smallest.max().item() * factor
+        args = SimpleNamespace(targets=4, batch_size=24)
+        out, extra = autoattack_logits(model, x, y, "cpu", eps, args)
+        still_right = int((torch.from_numpy(out).argmax(1) == y).sum())
+        # below the bound nothing can break an image (24 stay right); above it every image breaks (0 stay right)
+        assert still_right == expected, (factor, still_right)
+        assert 0 <= extra["apgd_ce_robust_acc"] <= 1
+    print("[PASS] AutoAttack on a linear model: breaks nothing below the exact bound and everything above it")
+
+
+def test_autoattack_properties():
+    torch.manual_seed(0)
+    model = nn.Sequential(nn.Conv2d(3, 8, 3), nn.ReLU(), nn.Flatten(), nn.Linear(8 * 6 * 6, 7)).eval()
+    x = torch.rand(40, 3, 8, 8)
+    y = model(x).argmax(1)
+    args = SimpleNamespace(targets=3, batch_size=16, steps=20)
+    previous = 1.0
+    for eps in [1 / 255, 8 / 255, 32 / 255]:
+        aa, extra = autoattack_logits(model, x, y, "cpu", eps, args)
+        pgd, _ = pgd_logits(model, x, y, "cpu", eps, args)
+        aa_acc = (torch.from_numpy(aa).argmax(1) == y).float().mean().item()
+        pgd_acc = (torch.from_numpy(pgd).argmax(1) == y).float().mean().item()
+        assert aa_acc <= extra["apgd_ce_robust_acc"] + 1e-9              # the second stage can only break more
+        assert aa_acc <= pgd_acc + 0.05, (eps, aa_acc, pgd_acc)         # AutoAttack is not weaker than PGD
+        assert aa_acc <= previous + 1e-9                                # more budget never helps the defender
+        previous = aa_acc
+    assert previous == 0.0
+    print("[PASS] AutoAttack: stage 2 only helps, never weaker than PGD (+0.05), falls with eps, reaches 0")
+
+
 def test_subset_and_intervals():
     rng = np.random.default_rng(0)
     labels = rng.choice(7, size=2000, p=[.03, .05, .1, .02, .1, .67, .03])
@@ -160,7 +205,7 @@ def test_pipeline(root):
     def args(**extra):
         base = dict(models=["resnet50"], seeds=[0, 1], config=config_path, data_root=None, runs_from=out,
                     run_suffix="_smoke", checkpoint="best", out=os.path.join(out, "attacks"),
-                    eps=[1.0, 8.0], steps=3, subset_size=3, batch_size=4, n_boot=20)
+                    eps=[1.0, 8.0], steps=3, targets=6, attack="pgd", subset_size=3, batch_size=4, n_boot=20)
         base.update(extra)
         return SimpleNamespace(**base)
 
@@ -183,6 +228,13 @@ def test_pipeline(root):
     assert pd.read_csv(os.path.join(out, "attacks", "attack_subset.csv")).equals(subset)
     print("[PASS] finished work is skipped and the subset stays fixed")
 
+    run_autoattack(args(seeds=[0], eps=[8.0], targets=2))
+    aa = pd.read_csv(os.path.join(out, "attacks", "autoattack_results.csv")).sort_values("eps_255")
+    assert list(aa["eps_255"]) == [0.0, 8.0] and "apgd_ce_robust_acc" in aa.columns
+    assert aa["robust_acc"].iloc[1] <= aa["robust_acc"].iloc[0]
+    assert os.path.exists(os.path.join(out, "attacks", "logits", "resnet50_seed0_autoattack_eps8.npz"))
+    print("[PASS] AutoAttack runs end to end through the runner and writes its own table")
+
     try:
         run_pgd(args(seeds=[0, 7]))
         raise AssertionError("should have failed")
@@ -197,6 +249,8 @@ def main():
     root = os.path.abspath(ap.parse_args().tmp)
     test_pgd_on_linear_model()
     test_pgd_properties()
+    test_autoattack_exact_on_linear_model()
+    test_autoattack_properties()
     test_subset_and_intervals()
     test_pipeline(root)
     print("ALL ATTACK TESTS PASSED")

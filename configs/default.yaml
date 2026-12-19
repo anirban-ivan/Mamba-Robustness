@@ -28,7 +28,9 @@ train:
   num_workers: 0
 
 attack:
-  eps_255: [0.5, 1, 2, 4]   # L-infinity budgets, in units of 1/255
+  eps_255: [0.0625, 0.125, 0.25, 0.5, 1, 2, 4]   # L-infinity budgets, in units of 1/255; the smallest three were
+                                                 # added after PGD showed 0.5/255 already breaks ResNet and VMamba
   pgd_steps: 40
+  aa_target_classes: 6      # APGD-T targets (AutoAttack's default is 9, but HAM10000 has 7 classes)
   subset_size: 500          # images every model gets right, spread evenly over classes
   batch_size: 32            # small enough for VMamba to fit in memory when attacked
